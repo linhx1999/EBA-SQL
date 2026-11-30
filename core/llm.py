@@ -6,7 +6,7 @@ import openai
 import os
 
 MAX_TRY = 5
-
+TEMPERATURE = float(os.getenv("TEMPERATURE", "0"))
 
 world_dict = {}
 
@@ -21,10 +21,13 @@ def init_log_path(my_log_path):
     global total_response_tokens
     global log_path
     global api_trace_json_path
-    log_path = my_log_path
+    log_path = my_log_path or None
     total_prompt_tokens = 0
     total_response_tokens = 0
-    dir_name = os.path.dirname(log_path)
+    if log_path is None:
+        api_trace_json_path = None
+        return
+    dir_name = os.path.dirname(log_path) or "."
     os.makedirs(dir_name, exist_ok=True)
 
     api_trace_json_path = os.path.join(dir_name, 'api_trace.json')
@@ -33,25 +36,28 @@ def init_log_path(my_log_path):
 def api_func(prompt:str):
     global MODEL_NAME
     print(f"\nUse OpenAI model: {MODEL_NAME}\n")
+    options = {"max_tokens": MAX_TOKENS} if MAX_TOKENS is not None else {}
     if 'Llama' in MODEL_NAME:
         openai.api_version = None
         openai.api_type = "open_ai"
         openai.api_key = "EMPTY"
         response = openai.ChatCompletion.create(
             model=MODEL_NAME,
-            messages=[{"role": "user", "content": prompt}]
+            messages=[{"role": "user", "content": prompt}],
+            **options,
         )
     else:
         response = openai.ChatCompletion.create(
             # engine="gpt-3.5-turbo",
-            # messages=[{"role": "user", "content": prompt}]
+            # messages=[{"role": "user", "content": prompt}],
             model=MODEL_NAME,
             messages=[{"role": "user", "content": prompt}],
-            temperature=0.1
+            temperature=TEMPERATURE,
+            **options,
         )
     text = response['choices'][0]['message']['content'].strip()
-    prompt_token = response['usage']['prompt_tokens']
-    response_token = response['usage']['completion_tokens']
+    prompt_token = (response.get('usage') or {}).get('prompt_tokens')
+    response_token = (response.get('usage') or {}).get('completion_tokens')
     return text, prompt_token, response_token
 
 
@@ -63,7 +69,7 @@ def safe_call_llm(input_prompt, **kwargs) -> str:
     global total_response_tokens
     global world_dict
 
-    for i in range(5):
+    for i in range(MAX_TRY):
         try:
             if log_path is None:
                 # print(input_prompt)
@@ -98,8 +104,8 @@ def safe_call_llm(input_prompt, **kwargs) -> str:
                     world_dict['response_token'] = response_token
                     
 
-                    total_prompt_tokens += prompt_token
-                    total_response_tokens += response_token
+                    total_prompt_tokens += prompt_token or 0
+                    total_response_tokens += response_token or 0
 
                     world_dict['cur_total_prompt_tokens'] = total_prompt_tokens
                     world_dict['cur_total_response_tokens'] = total_response_tokens
