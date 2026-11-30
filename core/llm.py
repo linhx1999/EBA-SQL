@@ -4,6 +4,7 @@ import time
 from core.api_config import *
 import openai
 import os
+from core import cost_log
 
 MAX_TRY = 5
 TEMPERATURE = float(os.getenv("TEMPERATURE", "0"))
@@ -21,10 +22,10 @@ def init_log_path(my_log_path):
     global total_response_tokens
     global log_path
     global api_trace_json_path
-    log_path = my_log_path or None
+    log_path = my_log_path
     total_prompt_tokens = 0
     total_response_tokens = 0
-    if log_path is None:
+    if not log_path:
         api_trace_json_path = None
         return
     dir_name = os.path.dirname(log_path) or "."
@@ -41,13 +42,15 @@ def api_func(prompt:str):
         openai.api_version = None
         openai.api_type = "open_ai"
         openai.api_key = "EMPTY"
-        response = openai.ChatCompletion.create(
+        response = cost_log.request(
+            openai.ChatCompletion.create,
             model=MODEL_NAME,
             messages=[{"role": "user", "content": prompt}],
             **options,
         )
     else:
-        response = openai.ChatCompletion.create(
+        response = cost_log.request(
+            openai.ChatCompletion.create,
             # engine="gpt-3.5-turbo",
             # messages=[{"role": "user", "content": prompt}],
             model=MODEL_NAME,
@@ -69,9 +72,10 @@ def safe_call_llm(input_prompt, **kwargs) -> str:
     global total_response_tokens
     global world_dict
 
+    cost_log.begin_call(kwargs)
     for i in range(MAX_TRY):
         try:
-            if log_path is None:
+            if not log_path:
                 # print(input_prompt)
                 sys_response, prompt_token, response_token = api_func(input_prompt)
                 print(f"\nsys_response: \n{sys_response}")
